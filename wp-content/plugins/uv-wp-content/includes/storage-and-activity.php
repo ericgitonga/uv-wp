@@ -162,11 +162,74 @@ function uv_verify_audio_magic_bytes( string $filepath ): bool {
 }
 
 /**
+ * Verify magic bytes across all upload buckets (audio, video, sheet-music, profile-photos).
+ */
+function uv_verify_upload_magic_bytes( string $filepath, string $bucket ): bool {
+    if ( $bucket === 'audio' ) {
+        return uv_verify_audio_magic_bytes( $filepath );
+    }
+    if ( ! file_exists( $filepath ) || ! is_readable( $filepath ) ) {
+        return false;
+    }
+    $fh = @fopen( $filepath, 'rb' );
+    if ( ! $fh ) {
+        return false;
+    }
+    $head = (string) fread( $fh, 16 );
+    fclose( $fh );
+    if ( strlen( $head ) < 4 ) {
+        return false;
+    }
+
+    if ( $bucket === 'sheet-music' ) {
+        return strncmp( $head, '%PDF-', 5 ) === 0;
+    }
+    if ( $bucket === 'profile-photos' ) {
+        // JPEG
+        if ( strncmp( $head, "\xFF\xD8\xFF", 3 ) === 0 ) {
+            return true;
+        }
+        // PNG
+        if ( strncmp( $head, "\x89PNG\r\n\x1A\n", 8 ) === 0 ) {
+            return true;
+        }
+        // WebP (RIFF....WEBP)
+        if ( strlen( $head ) >= 12 && strncmp( $head, 'RIFF', 4 ) === 0 && substr( $head, 8, 4 ) === 'WEBP' ) {
+            return true;
+        }
+        return false;
+    }
+    if ( $bucket === 'video' ) {
+        // MP4 / MOV / M4V (ISOBMFF 'ftyp' at offset 4)
+        if ( strlen( $head ) >= 8 && substr( $head, 4, 4 ) === 'ftyp' ) {
+            return true;
+        }
+        // WebM / Matroska EBML header
+        if ( strncmp( $head, "\x1A\x45\xDF\xA3", 4 ) === 0 ) {
+            return true;
+        }
+        return false;
+    }
+
+    return false;
+}
+
+/**
  * Handle an uploaded file in $_FILES and store it in the specified UV bucket.
  *
  * @return array ['url' => string] on success or ['error' => string] on failure.
  */
 function uv_handle_file_upload( array $file, string $bucket ): array {
+    if ( function_exists( 'uv_check_rate_limit' ) && isset( $GLOBALS['wpdb'] ) ) {
+        $user  = function_exists( 'uv_get_current_user' ) ? uv_get_current_user() : null;
+        $actor = is_array( $user ) && ! empty( $user['id'] )
+            ? 'user:' . $user['id']
+            : 'ip:' . ( $_SERVER['REMOTE_ADDR'] ?? 'unknown' );
+        if ( ! uv_check_rate_limit( 'upload:' . $actor, 20, 900 ) ) {
+            return array( 'error' => 'Upload rate limit exceeded — please wait a few minutes and try again.' );
+        }
+    }
+
     if ( ! empty( $file['error'] ) && $file['error'] !== UPLOAD_ERR_OK ) {
         if ( in_array( $file['error'], array( UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE ), true ) ) {
             return array( 'error' => 'File exceeds maximum upload size limit.' );
@@ -217,8 +280,8 @@ function uv_handle_file_upload( array $file, string $bucket ): array {
         return array( 'error' => 'Unsupported file format.' );
     }
 
-    if ( $bucket === 'audio' && ! uv_verify_audio_magic_bytes( $file['tmp_name'] ) ) {
-        return array( 'error' => 'Uploaded file is not a valid audio recording.' );
+    if ( ! uv_verify_upload_magic_bytes( $file['tmp_name'], $bucket ) ) {
+        return array( 'error' => 'Uploaded file contents do not match the expected format.' );
     }
 
     $info     = uv_storage_bucket_info( $bucket );
