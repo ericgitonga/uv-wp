@@ -2,6 +2,12 @@
 
 All notable changes to the **Umoja Voices (`uv-wp`)** WordPress theme and companion plugin are documented in this file.
 
+## [0.7.4] - 2026-12-22
+
+### Security & Kenya DPA 2019
+- Added public `/privacy` Section 29 Privacy Policy route (`uv_view_privacy()`), footer Privacy Policy link, and profile photo upload consent notice (closes #14).
+- Extended magic-byte upload validation to cover `audio`, `video`, `sheet-music` (PDF), and `profile-photos` (JPEG/PNG/WebP) via `uv_verify_upload_magic_bytes()` and enforced per-actor upload rate limiting (20 / 15m) in `uv_handle_file_upload()` (closes #15).
+
 ## [0.7.3] - 2026-12-22
 
 ### Security

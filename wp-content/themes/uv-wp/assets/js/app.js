@@ -622,6 +622,7 @@
           : "") +
         "</div>" +
         '<span class="text-xs text-ink/40">JPEG, PNG, or WebP — max 5MB</span>' +
+        '<span class="text-xs text-ink/40">By uploading, you consent to sharing this photo with choir members (<a href="/privacy" class="underline">Privacy Policy</a>).</span>' +
         "</div>" +
         "</div>" +
         '<label class="flex flex-col gap-1 text-sm">Bio' +

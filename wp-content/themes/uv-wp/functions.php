@@ -62,7 +62,7 @@ function uv_render_layout( string $body_html, string $title = 'Umoja Voices' ): 
     </main>
 
     <footer class="py-4 text-center text-xs text-ink/40">
-        Umoja Voices &middot; v<?php echo esc_html( $version ); ?>
+        Umoja Voices &middot; v<?php echo esc_html( $version ); ?> &middot; <a href="<?php echo esc_url( home_url( '/privacy' ) ); ?>" class="underline hover:text-ink/70">Privacy Policy</a>
     </footer>
 
     <script src="<?php echo esc_url( UV_THEME_URL . 'assets/js/app.js?v=' . rawurlencode( $version ) ); ?>"></script>
@@ -164,6 +164,9 @@ add_action( 'template_redirect', function () {
     }
 
     // 2. Public routes (no authentication required)
+    if ( $path === '/privacy' ) {
+        uv_render_layout( uv_view_privacy(), 'Privacy Policy — Umoja Voices' );
+    }
     if ( $path === '/about' ) {
         uv_render_layout( uv_view_about(), 'About — Umoja Voices' );
     }

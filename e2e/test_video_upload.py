@@ -7,11 +7,11 @@ so any upload over 10MB (routinely hit by video, well within this app's
 clear error, and the Server Action then failed parsing the now-broken
 multipart body. Fixed via next.config.ts's experimental.proxyClientMaxBodySize.
 
-Video uploads aren't content-sniffed server-side (unlike audio's
-sniffAudioFormat) — only MIME type, extension, and size are checked — so a
-fake file of null bytes with a real .mp4 extension exercises the same code
-path as a real video file without needing ffmpeg or a committed binary
-fixture. Written to a real temp file rather than passed as an in-memory
+Video uploads are content-sniffed server-side (magic-byte check for ISOBMFF
+`ftyp` or WebM/Matroska EBML header), so this fixture writes a minimal valid
+MP4 `ftypisom` header padded with null bytes up to LARGE_FILE_BYTES —
+exercising the same code path as a real video file without needing ffmpeg or
+a committed binary fixture. Written to a real temp file rather than passed as an in-memory
 buffer — an in-memory buffer has to be base64-encoded and transferred over
 CDP before the upload itself even starts, which timed out in CI's more
 constrained runner even at a 90s allowance; a real file path lets the
@@ -81,8 +81,10 @@ def _wait_for_outcome(page, timeout_s=30, interval_s=1):
 
 
 def test_large_video_upload_succeeds():
+    mp4_header = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2avc1mp41"
     with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as f:
-        f.write(b"\x00" * LARGE_FILE_BYTES)
+        f.write(mp4_header)
+        f.write(b"\x00" * (LARGE_FILE_BYTES - len(mp4_header)))
         video_path = f.name
 
     try:

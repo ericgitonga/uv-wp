@@ -90,5 +90,31 @@ uv_assert( is_file( dirname( __DIR__ ) . '/.github/certs/letsencrypt_geny_interm
 $auth_src = (string) file_get_contents( dirname( __DIR__ ) . '/wp-content/plugins/uv-wp-content/includes/auth-and-actions.php' );
 uv_assert( strpos( $auth_src, 'default-secret-key' ) === false, 'auth-and-actions.php contains no hardcoded default secret fallback' );
 
+// 8. Multi-bucket magic-byte upload validation & Privacy Policy route (#14, #15)
+$tmp_pdf = tempnam( sys_get_temp_dir(), 'uv_pdf_' );
+file_put_contents( $tmp_pdf, "%PDF-1.7\n" );
+uv_assert( uv_verify_upload_magic_bytes( $tmp_pdf, 'sheet-music' ) === true, 'uv_verify_upload_magic_bytes accepts valid PDF' );
+file_put_contents( $tmp_pdf, "<html>not pdf</html>" );
+uv_assert( uv_verify_upload_magic_bytes( $tmp_pdf, 'sheet-music' ) === false, 'uv_verify_upload_magic_bytes rejects spoofed PDF' );
+@unlink( $tmp_pdf );
+
+$tmp_img = tempnam( sys_get_temp_dir(), 'uv_img_' );
+file_put_contents( $tmp_img, "\x89PNG\r\n\x1A\n\x00\x00\x00\x0D" );
+uv_assert( uv_verify_upload_magic_bytes( $tmp_img, 'profile-photos' ) === true, 'uv_verify_upload_magic_bytes accepts valid PNG' );
+file_put_contents( $tmp_img, "GIF89aFAKE" );
+uv_assert( uv_verify_upload_magic_bytes( $tmp_img, 'profile-photos' ) === false, 'uv_verify_upload_magic_bytes rejects unsupported image bytes' );
+@unlink( $tmp_img );
+
+$tmp_vid = tempnam( sys_get_temp_dir(), 'uv_vid_' );
+file_put_contents( $tmp_vid, "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00" );
+uv_assert( uv_verify_upload_magic_bytes( $tmp_vid, 'video' ) === true, 'uv_verify_upload_magic_bytes accepts valid MP4' );
+file_put_contents( $tmp_vid, "FAKEVIDEO123456" );
+uv_assert( uv_verify_upload_magic_bytes( $tmp_vid, 'video' ) === false, 'uv_verify_upload_magic_bytes rejects spoofed video' );
+@unlink( $tmp_vid );
+
+$fn_src = (string) file_get_contents( dirname( __DIR__ ) . '/wp-content/themes/uv-wp/functions.php' );
+uv_assert( strpos( $fn_src, "=== '/privacy'" ) !== false, 'functions.php registers public /privacy route' );
+uv_assert( strpos( $fn_src, 'Privacy Policy' ) !== false, 'functions.php links Privacy Policy in footer' );
+
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );

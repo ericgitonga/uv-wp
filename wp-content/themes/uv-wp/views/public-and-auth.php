@@ -15,6 +15,40 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
+ * /privacy view — Section 29 Kenya Data Protection Act, 2019 notice.
+ */
+function uv_view_privacy(): string {
+    ob_start();
+    ?>
+    <div class="mx-auto max-w-2xl px-4 py-10 leading-relaxed text-ink/80">
+        <h1 class="mb-4 text-2xl font-semibold text-ink">Privacy Policy</h1>
+        <p class="mb-4 text-xs text-ink/50">Issued under Section 29 of the Kenya Data Protection Act, 2019 (No. 24 of 2019).</p>
+
+        <section class="mb-5">
+            <h2 class="mb-1 text-lg font-semibold text-ink">1. Data Controller</h2>
+            <p>Umoja Voices is the data controller for member accounts, rehearsal recordings, sheet music, and profile photographs stored on <strong>umojavoices.co.ke</strong>.</p>
+        </section>
+
+        <section class="mb-5">
+            <h2 class="mb-1 text-lg font-semibold text-ink">2. Data Collected &amp; Purpose</h2>
+            <p>We process member names, email addresses, voice parts, optional phone numbers, profile photos, and choir activity logs strictly for choir coordination, rehearsal access, and trip logistics. Optional profile photographs and media are uploaded voluntarily by members with consent to display them to authenticated choir members.</p>
+        </section>
+
+        <section class="mb-5">
+            <h2 class="mb-1 text-lg font-semibold text-ink">3. Hosting &amp; Security Safeguards</h2>
+            <p>The platform is hosted on Angryhosting infrastructure with verified TLS transport, HMAC-signed HTTPOnly session cookies, magic-byte upload validation across all media buckets, and per-account rate limits.</p>
+        </section>
+
+        <section class="mb-5">
+            <h2 class="mb-1 text-lg font-semibold text-ink">4. Retention &amp; Your Rights</h2>
+            <p>Member profiles and uploaded photos are retained only while a member remains active in Umoja Voices. Members may update or remove their profile photograph at any time from <strong>/profile</strong>, or contact choir leadership to request access (7 days), correction, or account erasure (14 days) under Sections 26 and 40 of the Act.</p>
+        </section>
+    </div>
+    <?php
+    return (string) ob_get_clean();
+}
+
+/**
  * /about view matching src/app/about/page.tsx.
  */
 function uv_view_about(): string {
