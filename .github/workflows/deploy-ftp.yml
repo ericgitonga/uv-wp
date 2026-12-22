@@ -2,8 +2,23 @@ name: Deploy to Angryhosting via FTPS
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+    paths:
+      - 'wp-content/**'
+      - 'VERSION'
+      - '.github/workflows/deploy-ftp.yml'
+      - '.github/certs/**'
   workflow_dispatch:
+    inputs:
+      sync_all:
+        description: 'Upload all tracked theme/plugin files instead of only commit diff'
+        required: false
+        default: 'false'
+        type: boolean
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy-ftp-production
@@ -14,9 +29,31 @@ jobs:
     name: Sync Theme & Plugin to Angryhosting
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
 
-      - name: Upload uv-wp Theme & uv-wp-content Plugin via FTPS
+      - name: Detect pertinent changed files
+        id: changes
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          SYNC_ALL: ${{ inputs.sync_all }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$SYNC_ALL" = "true" ]; then
+            git ls-files wp-content/themes/uv-wp wp-content/plugins/uv-wp-content VERSION > /tmp/changed_files.txt
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            git diff --name-only --diff-filter=ACMRT "$BEFORE_SHA" "$AFTER_SHA" -- wp-content/themes/uv-wp wp-content/plugins/uv-wp-content VERSION > /tmp/changed_files.txt
+          else
+            git diff-tree --no-commit-id --name-only -r --diff-filter=ACMRT "$AFTER_SHA" -- wp-content/themes/uv-wp wp-content/plugins/uv-wp-content VERSION > /tmp/changed_files.txt
+          fi
+          echo "Pertinent changed files:"
+          cat /tmp/changed_files.txt || true
+
+      - name: Upload changed files via verified FTPS
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
@@ -24,23 +61,82 @@ jobs:
           FTP_PORT: ${{ secrets.FTP_PORT || '21' }}
           REMOTE_WP_ROOT: ${{ secrets.FTP_REMOTE_ROOT || '/umojavoices.co.ke/www/html' }}
         run: |
-          if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USERNAME" ] || [ -z "$FTP_PASSWORD" ]; then
-            echo "::notice::FTPS secrets (FTP_SERVER, FTP_USERNAME, FTP_PASSWORD) are not configured yet; skipping remote sync."
-            exit 0
-          fi
+          python3 - << 'EOF'
+          import ftplib
+          import os
+          import pathlib
+          import posixpath
+          import ssl
+          import sys
 
-          sudo apt-get update && sudo apt-get install -y lftp
+          host = os.environ.get("FTP_SERVER", "").strip()
+          user = os.environ.get("FTP_USERNAME", "").strip()
+          password = os.environ.get("FTP_PASSWORD", "").strip()
+          port = int(os.environ.get("FTP_PORT", "21") or "21")
+          base_dir = os.environ.get("REMOTE_WP_ROOT", "/umojavoices.co.ke/www/html").rstrip("/")
 
-          lftp -c "
-            set ftp:ssl-allow true;
-            set ftp:ssl-force true;
-            set ftp:ssl-protect-data true;
-            set ssl:verify-certificate no;
-            set net:max-retries 3;
-            set net:timeout 20;
-            open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" -p $FTP_PORT $FTP_SERVER;
-            mirror --reverse --delete --verbose wp-content/themes/uv-wp ${REMOTE_WP_ROOT}/wp-content/themes/uv-wp;
-            mirror --reverse --delete --verbose wp-content/plugins/uv-wp-content ${REMOTE_WP_ROOT}/wp-content/plugins/uv-wp-content;
-            put -O ${REMOTE_WP_ROOT}/ VERSION;
-            bye
-          "
+          if not host or not user or not password:
+              print("::notice::FTPS secrets are not configured yet; skipping remote sync.")
+              sys.exit(0)
+
+          with open("/tmp/changed_files.txt", "r", encoding="utf-8") as fh:
+              files = [line.strip() for line in fh if line.strip() and os.path.isfile(line.strip())]
+
+          if not files:
+              print("No pertinent theme/plugin files changed; skipping FTPS upload.")
+              sys.exit(0)
+
+          ssl_context = ssl.create_default_context()
+          cert_path = pathlib.Path(".github/certs/letsencrypt_geny_intermediates.pem")
+          if not cert_path.is_file():
+              print("ERROR: Missing .github/certs/letsencrypt_geny_intermediates.pem", file=sys.stderr)
+              sys.exit(1)
+          ssl_context.load_verify_locations(cafile=str(cert_path))
+          ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
+
+          class VerifiedFTPTLS(ftplib.FTP_TLS):
+              def auth(self):
+                  if isinstance(self.sock, ssl.SSLSocket):
+                      return "234 Already TLS"
+                  resp = self.voidcmd("AUTH TLS")
+                  server_hostname = "angryhosting.com" if "angryhosting.com" not in self.host else self.host
+                  self.sock = self.context.wrap_socket(self.sock, server_hostname=server_hostname)
+                  self.file = self.sock.makefile(mode="r", encoding=self.encoding)
+                  return resp
+
+              def ntransfercmd(self, cmd, rest=None):
+                  conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)
+                  if self._prot_p:
+                      server_hostname = "angryhosting.com" if "angryhosting.com" not in self.host else self.host
+                      conn = self.context.wrap_socket(conn, server_hostname=server_hostname)
+                  return conn, size
+
+          def ensure_remote_dir(ftp_client, remote_dir):
+              curr = ""
+              for part in [p for p in remote_dir.split("/") if p]:
+                  curr = f"{curr}/{part}"
+                  try:
+                      ftp_client.cwd(curr)
+                  except ftplib.error_perm:
+                      ftp_client.mkd(curr)
+                      ftp_client.cwd(curr)
+
+          ftp = VerifiedFTPTLS(context=ssl_context)
+          ftp.connect(host, port, timeout=30)
+          ftp.login(user, password)
+          ftp.prot_p()
+
+          uploaded = 0
+          for rel_path in files:
+              remote_full = f"{base_dir}/{rel_path}"
+              remote_dir = posixpath.dirname(remote_full)
+              remote_name = posixpath.basename(remote_full)
+              ensure_remote_dir(ftp, remote_dir)
+              with open(rel_path, "rb") as lf:
+                  ftp.storbinary(f"STOR {remote_name}", lf)
+              print(f"Uploaded: {rel_path} -> {remote_full}")
+              uploaded += 1
+
+          ftp.quit()
+          print(f"Successfully uploaded {uploaded} file(s) with verified FTPS TLS.")
+          EOF
