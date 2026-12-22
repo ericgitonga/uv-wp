@@ -15,7 +15,14 @@ define( 'UV_CONFIRM_COOKIE', 'uv_confirm_session' );
  * Compute HMAC signature using WordPress auth salt.
  */
 function uv_sign_payload( string $payload ): string {
-    $secret = function_exists( 'wp_salt' ) ? wp_salt( 'auth' ) : 'uv-default-secret-key';
+    if ( function_exists( 'wp_salt' ) ) {
+        $secret = wp_salt( 'auth' );
+    } else {
+        $secret = (string) ( getenv( 'UV_AUTH_SECRET' ) ?: '' );
+    }
+    if ( $secret === '' ) {
+        throw new \RuntimeException( 'Missing signing secret: wp_salt(auth) and UV_AUTH_SECRET are unavailable.' );
+    }
     return hash_hmac( 'sha256', $payload, $secret );
 }
 

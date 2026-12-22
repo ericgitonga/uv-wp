@@ -79,5 +79,16 @@ file_put_contents( $tmp_mp3, "NOT_AUDIO_BYTES" );
 uv_assert( uv_verify_audio_magic_bytes( $tmp_mp3 ) === false, 'uv_verify_audio_magic_bytes rejects non-audio bytes' );
 @unlink( $tmp_mp3 );
 
+// 7. Africa x AI P0 Security Regression Guards (#8, #10)
+$deploy_yml = (string) file_get_contents( dirname( __DIR__ ) . '/.github/workflows/deploy-ftp.yml' );
+uv_assert( strpos( $deploy_yml, 'ssl:verify-certificate no' ) === false, 'deploy-ftp.yml forbids ssl:verify-certificate no' );
+uv_assert( strpos( $deploy_yml, '--delete' ) === false, 'deploy-ftp.yml forbids destructive --delete mirror flag' );
+uv_assert( strpos( $deploy_yml, 'ssl.create_default_context()' ) !== false, 'deploy-ftp.yml enforces ssl.create_default_context()' );
+uv_assert( strpos( $deploy_yml, 'letsencrypt_geny_intermediates.pem' ) !== false, 'deploy-ftp.yml bundles Gen-Y CA intermediates' );
+uv_assert( is_file( dirname( __DIR__ ) . '/.github/certs/letsencrypt_geny_intermediates.pem' ), 'Gen-Y CA bundle exists in repo' );
+
+$auth_src = (string) file_get_contents( dirname( __DIR__ ) . '/wp-content/plugins/uv-wp-content/includes/auth-and-actions.php' );
+uv_assert( strpos( $auth_src, 'default-secret-key' ) === false, 'auth-and-actions.php contains no hardcoded default secret fallback' );
+
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );

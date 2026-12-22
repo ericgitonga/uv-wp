@@ -2,6 +2,14 @@
 
 All notable changes to the **Umoja Voices (`uv-wp`)** WordPress theme and companion plugin are documented in this file.
 
+## [0.7.3] - 2026-12-22
+
+### Security
+- Replaced insecure `lftp` FTPS deploy (`ssl:verify-certificate no` and `--delete`) with verified Python `ftplib.FTP_TLS` using `.github/certs/letsencrypt_geny_intermediates.pem`, SHA-pinned `actions/checkout`, and `permissions: contents: read` (closes #8).
+- Removed hardcoded `'uv-default-secret-key'` fallback in `uv_sign_payload()` (`wp-content/plugins/uv-wp-content/includes/auth-and-actions.php`), throwing `\RuntimeException` when signing secret is unavailable (closes #10).
+- Added `.github/dependabot.yml` for weekly GitHub Actions CVE monitoring (closes #9).
+- Added Outside Judge regression checks in `tests/run.php` for deploy TLS enforcement and secret fallback removal.
+
 ## [0.7.2] - 2026-11-09
 
 ### Fixed
